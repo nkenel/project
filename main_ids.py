@@ -5,7 +5,8 @@ from module2_detection import DetectionEngine
 import module4
 
 # Initialize detection and enforcement
-detector = DetectionEngine(port_scan_threshold=5, window_seconds=3.0)
+WHITELIST = {"127.0.0.1", "192.168.1.1", "10.0.0.1"}
+detector = DetectionEngine(port_scan_threshold=5, window_seconds=3.0, whitelist=WHITELIST)
 module4.init_firewall()
 
 def packet_callback(packet):
@@ -48,7 +49,7 @@ def packet_callback(packet):
     if is_malicious:
         print(f"\n[ALERT] {alert_reason} from {src_ip}")
         print(f"[ACTION] Dropping packet and blacklisting IP {src_ip} via ipset!")
-        module4.blacklist_ip(src_ip, timeout=600)
+        module4.blacklist_ip(src_ip, timeout=600, whitelist=WHITELIST)
         packet.drop()
     else:
         packet.accept()

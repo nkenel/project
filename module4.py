@@ -8,10 +8,11 @@ def init_firewall():
     subprocess.run(["sudo", "iptables", "-I", "INPUT", "-m", "set", "--match-set", "blacklist", "src", "-j", "DROP"])
     print("[+] Firewall & IP blacklist hash set ready.")
 
-def blacklist_ip(ip_address, timeout=3600):
-    cmd = ["sudo", "ipset", "add", "blacklist", ip_address, "timeout", str(timeout), "-exist"]
-    subprocess.run(cmd)
-    print(f"[!] Banned IP: {ip_address} for {timeout} seconds.")
+def blacklist_ip(ip_address, timeout=600, whitelist=None):
+    if whitelist and ip_address in whitelist:
+        print(f"[SKIP] {ip_address} is whitelisted, not banning")
+        return False
+    
 
 # 2. Active Teardown: Inject forged TCP RST packets
 def kill_tcp_connection(attacker_ip, target_ip, attacker_port, target_port):
