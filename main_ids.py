@@ -22,10 +22,6 @@ def packet_callback(packet):
         detector._evict_stale(current_time)
         _last_cleanup = current_time
 
-def packet_callback(packet):
-    raw_bytes = packet.get_payload()
-    current_time = time.time()
-
     # --- Module 1: Zero-Copy Parsing ---
     ip_info = parser.parse_ipv4_header(raw_bytes)
     if not ip_info:
@@ -68,6 +64,7 @@ def packet_callback(packet):
         packet.accept()
 
 def run_ids():
+    module4.init_firewall()
     nfqueue = NetfilterQueue()
     # Queue num 1 as specified in Module 1 requirements
     nfqueue.bind(1, packet_callback)
