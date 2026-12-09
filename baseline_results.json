@@ -153,9 +153,9 @@
   "fragment_false_alert": true,
   "perf": {
     "us_per_packet_single_source": {
-      "1000": 8.4,
-      "5000": 39.7,
-      "20000": 149.7
+      "1000": 9.2,
+      "5000": 42.5,
+      "20000": 163.1
     },
     "mb_held_after_100k_spoofed_sources": 177,
     "tracked_ips_never_evicted": 100000
