@@ -3,11 +3,12 @@ import re
 from collections import defaultdict, deque
 
 class DetectionEngine:
-    def __init__(self, port_scan_threshold=10, window_seconds=5.0, syn_ratio_threshold=3.0, whitelist=None):
+    def __init__(self, port_scan_threshold=10, window_seconds=5.0, syn_ratio_threshold=3.0, whitelist=None, max_age=300):
         self.port_scan_threshold = port_scan_threshold
         self.window_seconds = window_seconds
         self.syn_ratio_threshold = syn_ratio_threshold
         self.whitelist = set(whitelist or [])
+        self.max_age = max_age  # seconds before evicting stale tracker entries
 
         # Sliding window state storage: src_ip -> deque of (timestamp, dst_port)
         self.port_scan_tracker = defaultdict(deque)
@@ -47,6 +48,14 @@ class DetectionEngine:
         """Removes entries older than window_seconds."""
         while tracker_deque and (current_time - tracker_deque[0][0]) > self.window_seconds:
             tracker_deque.popleft()
+
+    def _evict_stale(self, current_time):
+        """Remove tracker entries for IPs not seen in max_age seconds."""
+        for tracker in (self.port_scan_tracker, self.syn_tracker):
+            stale = [ip for ip, dq in tracker.items()
+                     if not dq or (current_time - dq[-1][0]) > self.max_age]
+            for ip in stale:
+                del tracker[ip]
 
     def check_port_scan(self, src_ip, dst_port, current_time):
         """Detects > N distinct ports queried within T seconds."""

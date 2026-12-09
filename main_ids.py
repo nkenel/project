@@ -3,11 +3,24 @@ from netfilterqueue import NetfilterQueue
 import module1_parser as parser
 from module2_detection import DetectionEngine
 import module4
+import re
+from collections import defaultdict, deque
 
 # Initialize detection and enforcement
 WHITELIST = {"127.0.0.1", "192.168.1.1", "10.0.0.1"}
 detector = DetectionEngine(port_scan_threshold=5, window_seconds=3.0, whitelist=WHITELIST)
-module4.init_firewall()
+
+_last_cleanup = 0
+
+def packet_callback(packet):
+    global _last_cleanup
+    raw_bytes = packet.get_payload()
+    current_time = time.time()
+
+    # Evict stale tracker entries every 60 seconds
+    if current_time - _last_cleanup > 60:
+        detector._evict_stale(current_time)
+        _last_cleanup = current_time
 
 def packet_callback(packet):
     raw_bytes = packet.get_payload()
