@@ -16,14 +16,27 @@ class DetectionEngine:
 
         # Signatures for SQLi and XSS
         self.sqli_patterns = [
-            re.compile(r"('|\%27)\s*(or|and)\s*.*?(=|<|>)", re.IGNORECASE),
-            re.compile(r"union\s+select", re.IGNORECASE),
-            re.compile(r"'\s*or\s*1\s*=\s*1", re.IGNORECASE)
+            # quote + OR/AND/||/&& + operand + comparison  (' OR '1'='1, ' || 1=1)
+            re.compile(r"['\"]\s*(?:(?:or|and)\s+|\|\||&&)\s*['\"]?(?:\w+['\"]?\s*(?:=|like\b)|\d+['\"]?\s*[<>])", re.IGNORECASE),
+            # numeric-context tautology (1 OR 1=1)
+            re.compile(r"\b(?:or|and)\s+\d+\s*=\s*\d+", re.IGNORECASE),
+            re.compile(r"\bunion(?:\s+all)?\s+select\b", re.IGNORECASE),
+            # quote followed by a comment terminator (admin'--, x'#)
+            re.compile(r"['\"]\s*(?:--|#)", re.IGNORECASE),
+            # stacked / destructive statements
+            re.compile(r";\s*(?:drop|truncate|alter)\s+table\b", re.IGNORECASE),
+            re.compile(r";\s*(?:delete\s+from|insert\s+into|update\s+\w+\s+set)\b", re.IGNORECASE),
+            # time-based blind injection
+            re.compile(r"\b(?:sleep|pg_sleep|benchmark)\s*\(\s*\d|\bwaitfor\s+delay\b", re.IGNORECASE),
         ]
         self.xss_patterns = [
-            re.compile(r"<script.*?>", re.IGNORECASE),
-            re.compile(r"onerror\s*=", re.IGNORECASE),
-            re.compile(r"onload\s*=", re.IGNORECASE)
+            re.compile(r"<\s*script\b", re.IGNORECASE),
+            re.compile(r"<\s*(?:iframe|object|embed)\b", re.IGNORECASE),
+            # known event-handler attributes (generic on\w+= would flag ?online=1)
+            re.compile(r"\bon(?:error|load|click|dblclick|mouseover|mouseout|mouseenter|focus|blur|change|submit|"
+                       r"keydown|keyup|keypress|input|toggle|animationstart|pointerover|begin)\s*=", re.IGNORECASE),
+            # javascript: only inside a URL-bearing attribute
+            re.compile(r"\b(?:href|src|action|formaction|data)\s*=\s*['\"]?\s*javascript\s*:", re.IGNORECASE),
         ]
 
     def _clean_window(self, tracker_deque, current_time):

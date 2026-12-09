@@ -1,5 +1,6 @@
 import struct
 import socket
+import re
 import urllib.parse
 
 def parse_ipv4_header(raw_data):
@@ -66,16 +67,24 @@ def parse_tcp_header(raw_data):
 
 def normalize_payload(raw_bytes):
     """
-    Decodes raw application layer bytes, handles URL decoding (%20, %27),
-    and converts to canonical lower-case string for signature inspection.
+    Decodes raw application-layer bytes into a canonical string for signature
+    inspection: repeated URL-decoding (defeats %2527 double-encoding), '+' as
+    space, SQL inline comments removed, whitespace collapsed.
     """
     if not raw_bytes:
         return ""
-    
-    # Decode to text ignoring unprintable characters
-    decoded_text = raw_bytes.decode('utf-8', errors='ignore')
-    
-    # URL decode (%27 -> ', %20 -> space)
-    normalized = urllib.parse.unquote(decoded_text)
-    
-    return normalized
+
+    text = raw_bytes.decode('utf-8', errors='ignore')
+
+    # Decode up to 3 times, stop as soon as the text stops changing
+    for _ in range(3):
+        decoded = urllib.parse.unquote_plus(text)
+        if decoded == text:
+            break
+        text = decoded
+
+    # Turn SQL inline comments into a space (UNION/**/SELECT -> UNION SELECT)
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.DOTALL)
+
+    # Collapse any run of whitespace (tabs, newlines from %09/%0a) to one space
+    return re.sub(r"\s+", " ", text)

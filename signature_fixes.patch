@@ -1,0 +1,85 @@
+diff --git a/module1_parser.py b/module1_parser.py
+index 1835811..9a126b1 100644
+--- a/module1_parser.py
++++ b/module1_parser.py
+@@ -1,5 +1,6 @@
+ import struct
+ import socket
++import re
+ import urllib.parse
+ 
+ def parse_ipv4_header(raw_data):
+@@ -66,16 +67,24 @@ def parse_tcp_header(raw_data):
+ 
+ def normalize_payload(raw_bytes):
+     """
+-    Decodes raw application layer bytes, handles URL decoding (%20, %27),
+-    and converts to canonical lower-case string for signature inspection.
++    Decodes raw application-layer bytes into a canonical string for signature
++    inspection: repeated URL-decoding (defeats %2527 double-encoding), '+' as
++    space, SQL inline comments removed, whitespace collapsed.
+     """
+     if not raw_bytes:
+         return ""
+-    
+-    # Decode to text ignoring unprintable characters
+-    decoded_text = raw_bytes.decode('utf-8', errors='ignore')
+-    
+-    # URL decode (%27 -> ', %20 -> space)
+-    normalized = urllib.parse.unquote(decoded_text)
+-    
+-    return normalized
+\ No newline at end of file
++
++    text = raw_bytes.decode('utf-8', errors='ignore')
++
++    # Decode up to 3 times, stop as soon as the text stops changing
++    for _ in range(3):
++        decoded = urllib.parse.unquote_plus(text)
++        if decoded == text:
++            break
++        text = decoded
++
++    # Turn SQL inline comments into a space (UNION/**/SELECT -> UNION SELECT)
++    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.DOTALL)
++
++    # Collapse any run of whitespace (tabs, newlines from %09/%0a) to one space
++    return re.sub(r"\s+", " ", text)
+diff --git a/module2_detection.py b/module2_detection.py
+index ac73349..72f009c 100644
+--- a/module2_detection.py
++++ b/module2_detection.py
+@@ -16,14 +16,27 @@ class DetectionEngine:
+ 
+         # Signatures for SQLi and XSS
+         self.sqli_patterns = [
+-            re.compile(r"('|\%27)\s*(or|and)\s*.*?(=|<|>)", re.IGNORECASE),
+-            re.compile(r"union\s+select", re.IGNORECASE),
+-            re.compile(r"'\s*or\s*1\s*=\s*1", re.IGNORECASE)
++            # quote + OR/AND/||/&& + operand + comparison  (' OR '1'='1, ' || 1=1)
++            re.compile(r"['\"]\s*(?:(?:or|and)\s+|\|\||&&)\s*['\"]?(?:\w+['\"]?\s*(?:=|like\b)|\d+['\"]?\s*[<>])", re.IGNORECASE),
++            # numeric-context tautology (1 OR 1=1)
++            re.compile(r"\b(?:or|and)\s+\d+\s*=\s*\d+", re.IGNORECASE),
++            re.compile(r"\bunion(?:\s+all)?\s+select\b", re.IGNORECASE),
++            # quote followed by a comment terminator (admin'--, x'#)
++            re.compile(r"['\"]\s*(?:--|#)", re.IGNORECASE),
++            # stacked / destructive statements
++            re.compile(r";\s*(?:drop|truncate|alter)\s+table\b", re.IGNORECASE),
++            re.compile(r";\s*(?:delete\s+from|insert\s+into|update\s+\w+\s+set)\b", re.IGNORECASE),
++            # time-based blind injection
++            re.compile(r"\b(?:sleep|pg_sleep|benchmark)\s*\(\s*\d|\bwaitfor\s+delay\b", re.IGNORECASE),
+         ]
+         self.xss_patterns = [
+-            re.compile(r"<script.*?>", re.IGNORECASE),
+-            re.compile(r"onerror\s*=", re.IGNORECASE),
+-            re.compile(r"onload\s*=", re.IGNORECASE)
++            re.compile(r"<\s*script\b", re.IGNORECASE),
++            re.compile(r"<\s*(?:iframe|object|embed)\b", re.IGNORECASE),
++            # known event-handler attributes (generic on\w+= would flag ?online=1)
++            re.compile(r"\bon(?:error|load|click|dblclick|mouseover|mouseout|mouseenter|focus|blur|change|submit|"
++                       r"keydown|keyup|keypress|input|toggle|animationstart|pointerover|begin)\s*=", re.IGNORECASE),
++            # javascript: only inside a URL-bearing attribute
++            re.compile(r"\b(?:href|src|action|formaction|data)\s*=\s*['\"]?\s*javascript\s*:", re.IGNORECASE),
+         ]
+ 
+     def _clean_window(self, tracker_deque, current_time):
