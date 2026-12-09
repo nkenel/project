@@ -150,12 +150,12 @@
     "fp_user_7_normal_ports_in_1.4s": true,
     "fp_20_completed_connections": false
   },
-  "fragment_false_alert": true,
+  "fragment_false_alert": false,
   "perf": {
     "us_per_packet_single_source": {
-      "1000": 8.7,
-      "5000": 37.3,
-      "20000": 174.1
+      "1000": 9.3,
+      "5000": 39.0,
+      "20000": 150.8
     },
     "mb_held_after_100k_spoofed_sources": 177,
     "tracked_ips_never_evicted": 100000

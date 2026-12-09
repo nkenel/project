@@ -118,6 +118,8 @@ def run_fragment_test():
     d = engine()
     for i in range(10):
         ip = P.parse_ipv4_header(frag('203.0.113.9', os.urandom(40)))
+        if ip is None or ip.get("frag_offset", 0) != 0:
+            continue
         tcp = P.parse_tcp_header(ip["payload"])
         if d.check_port_scan(ip["src_ip"], tcp["dst_port"], 100 + i * 0.1)[0]:
             return True

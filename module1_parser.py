@@ -10,23 +10,31 @@ def parse_ipv4_header(raw_data):
     """
     if len(raw_data) < 20:
         return None
-    
-    # '!BBHHHBBH4s4s' formats 20 bytes into standard IP header fields
+
     ip_header = struct.unpack('!BBHHHBBH4s4s', raw_data[:20])
     version_ihl = ip_header[0]
-    ihl = (version_ihl & 0xF) * 4 # Header length in bytes
+
+    if (version_ihl >> 4) != 4:
+        return None
+
+    ihl = (version_ihl & 0xF) * 4
+    if ihl < 20 or len(raw_data) < ihl:
+        return None
+
+    flags_frag = ip_header[4]
+    frag_offset = flags_frag & 0x1FFF
     protocol = ip_header[6]
     src_ip = socket.inet_ntoa(ip_header[8])
     dst_ip = socket.inet_ntoa(ip_header[9])
 
     return {
         "ihl": ihl,
-        "protocol": protocol, # 6 = TCP, 17 = UDP, 1 = ICMP
+        "protocol": protocol,
         "src_ip": src_ip,
         "dst_ip": dst_ip,
+        "frag_offset": frag_offset,
         "payload": raw_data[ihl:]
     }
-
 def parse_tcp_header(raw_data):
     """
     Parses TCP Header using struct.unpack
