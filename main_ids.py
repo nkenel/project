@@ -23,7 +23,7 @@ def packet_callback(packet):
     alert_reason = ""
 
     # Protocol 6 = TCP
-    if ip_info["protocol"] == 6:
+    if ip_info["protocol"] == 6 and ip_info["frag_offset"] == 0:
         tcp_info = parser.parse_tcp_header(ip_info["payload"])
         if tcp_info:
             # --- Module 2: Stateful Heuristics ---
