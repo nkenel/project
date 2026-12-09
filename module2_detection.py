@@ -3,10 +3,12 @@ import re
 from collections import defaultdict, deque
 
 class DetectionEngine:
-    def __init__(self, port_scan_threshold=10, window_seconds=5.0, syn_ratio_threshold=3.0):
+    def __init__(self, port_scan_threshold=10, window_seconds=5.0, syn_ratio_threshold=3.0, whitelist=None, max_age=300):
         self.port_scan_threshold = port_scan_threshold
         self.window_seconds = window_seconds
         self.syn_ratio_threshold = syn_ratio_threshold
+        self.whitelist = set(whitelist or [])
+        self.max_age = max_age  # seconds before evicting stale tracker entries
 
         # Sliding window state storage: src_ip -> deque of (timestamp, dst_port)
         self.port_scan_tracker = defaultdict(deque)
@@ -16,23 +18,50 @@ class DetectionEngine:
 
         # Signatures for SQLi and XSS
         self.sqli_patterns = [
-            re.compile(r"('|\%27)\s*(or|and)\s*.*?(=|<|>)", re.IGNORECASE),
-            re.compile(r"union\s+select", re.IGNORECASE),
-            re.compile(r"'\s*or\s*1\s*=\s*1", re.IGNORECASE)
+            # quote + OR/AND/||/&& + operand + comparison  (' OR '1'='1, ' || 1=1)
+            re.compile(r"['\"]\s*(?:(?:or|and)\s+|\|\||&&)\s*['\"]?(?:\w+['\"]?\s*(?:=|like\b)|\d+['\"]?\s*[<>])", re.IGNORECASE),
+            # numeric-context tautology (1 OR 1=1)
+            re.compile(r"\b(?:or|and)\s+\d+\s*=\s*\d+", re.IGNORECASE),
+            re.compile(r"\bunion(?:\s+all)?\s+select\b", re.IGNORECASE),
+            # quote followed by a comment terminator (admin'--, x'#)
+            re.compile(r"['\"]\s*(?:--|#)", re.IGNORECASE),
+            # stacked / destructive statements
+            re.compile(r";\s*(?:drop|truncate|alter)\s+table\b", re.IGNORECASE),
+            re.compile(r";\s*(?:delete\s+from|insert\s+into|update\s+\w+\s+set)\b", re.IGNORECASE),
+            # time-based blind injection
+            re.compile(r"\b(?:sleep|pg_sleep|benchmark)\s*\(\s*\d|\bwaitfor\s+delay\b", re.IGNORECASE),
         ]
         self.xss_patterns = [
-            re.compile(r"<script.*?>", re.IGNORECASE),
-            re.compile(r"onerror\s*=", re.IGNORECASE),
-            re.compile(r"onload\s*=", re.IGNORECASE)
+            re.compile(r"<\s*script\b", re.IGNORECASE),
+            re.compile(r"<\s*(?:iframe|object|embed)\b", re.IGNORECASE),
+            # known event-handler attributes (generic on\w+= would flag ?online=1)
+            re.compile(r"\bon(?:error|load|click|dblclick|mouseover|mouseout|mouseenter|focus|blur|change|submit|"
+                       r"keydown|keyup|keypress|input|toggle|animationstart|pointerover|begin)\s*=", re.IGNORECASE),
+            # javascript: only inside a URL-bearing attribute
+            re.compile(r"\b(?:href|src|action|formaction|data)\s*=\s*['\"]?\s*javascript\s*:", re.IGNORECASE),
         ]
+
+    def is_whitelisted(self, ip):
+        return ip in self.whitelist
 
     def _clean_window(self, tracker_deque, current_time):
         """Removes entries older than window_seconds."""
         while tracker_deque and (current_time - tracker_deque[0][0]) > self.window_seconds:
             tracker_deque.popleft()
 
+    def _evict_stale(self, current_time):
+        """Remove tracker entries for IPs not seen in max_age seconds."""
+        for tracker in (self.port_scan_tracker, self.syn_tracker):
+            stale = [ip for ip, dq in tracker.items()
+                     if not dq or (current_time - dq[-1][0]) > self.max_age]
+            for ip in stale:
+                del tracker[ip]
+
     def check_port_scan(self, src_ip, dst_port, current_time):
         """Detects > N distinct ports queried within T seconds."""
+        if self.is_whitelisted(src_ip):
+            return False, ""
+
         records = self.port_scan_tracker[src_ip]
         records.append((current_time, dst_port))
         self._clean_window(records, current_time)
@@ -44,6 +73,9 @@ class DetectionEngine:
 
     def check_syn_flood(self, src_ip, is_syn, is_ack, current_time):
         """Detects abnormal SYN to ACK/SYN-ACK ratio."""
+        if self.is_whitelisted(src_ip):
+            return False, ""
+
         records = self.syn_tracker[src_ip]
         if is_syn and not is_ack:
             records.append((current_time, "SYN"))

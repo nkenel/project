@@ -1,0 +1,163 @@
+{
+  "signatures": {
+    "rows": [
+      {
+        "category": "sqli",
+        "case": "classic OR 1=1",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "url-encoded OR",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "double-encoded quote",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "UNION SELECT",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "UNION ALL SELECT",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "comment-split UNION",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "comment auth bypass",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "stacked DROP TABLE",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "|| operator",
+        "result": "caught"
+      },
+      {
+        "category": "sqli",
+        "case": "time-based SLEEP",
+        "result": "caught"
+      },
+      {
+        "category": "xss",
+        "case": "script tag",
+        "result": "caught"
+      },
+      {
+        "category": "xss",
+        "case": "img onerror",
+        "result": "caught"
+      },
+      {
+        "category": "xss",
+        "case": "svg onload",
+        "result": "caught"
+      },
+      {
+        "category": "xss",
+        "case": "onclick handler",
+        "result": "caught"
+      },
+      {
+        "category": "xss",
+        "case": "onmouseover handler",
+        "result": "caught"
+      },
+      {
+        "category": "xss",
+        "case": "javascript: href",
+        "result": "caught"
+      },
+      {
+        "category": "xss",
+        "case": "iframe src",
+        "result": "caught"
+      },
+      {
+        "category": "benign",
+        "case": "plain search",
+        "result": "ok"
+      },
+      {
+        "category": "benign",
+        "case": "login form",
+        "result": "ok"
+      },
+      {
+        "category": "benign",
+        "case": "possessives + >",
+        "result": "ok"
+      },
+      {
+        "category": "benign",
+        "case": "SQL tutorial text",
+        "result": "ok"
+      },
+      {
+        "category": "benign",
+        "case": "JSON with equals",
+        "result": "ok"
+      },
+      {
+        "category": "benign",
+        "case": "price filter",
+        "result": "ok"
+      },
+      {
+        "category": "benign",
+        "case": "email address",
+        "result": "ok"
+      }
+    ],
+    "tp": 17,
+    "fn": 0,
+    "fp": 0,
+    "tn": 7,
+    "detection_rate": 1.0,
+    "false_positive_rate": 0.0
+  },
+  "behaviour": {
+    "syn_flood_single_source": {
+      "3/s": false,
+      "5/s": true,
+      "8/s": true,
+      "20/s": true,
+      "500/s": true
+    },
+    "port_scan_speed": {
+      "0.5/s": false,
+      "1/s": false,
+      "1.5/s": false,
+      "1.7/s": true,
+      "2/s": true,
+      "5/s": true,
+      "100/s": true
+    },
+    "syn_flood_spoofed_sources_1000ps": false,
+    "fp_user_7_normal_ports_in_1.4s": true,
+    "fp_20_completed_connections": false
+  },
+  "fragment_false_alert": false,
+  "perf": {
+    "us_per_packet_single_source": {
+      "1000": 9.2,
+      "5000": 40.6,
+      "20000": 152.2
+    },
+    "mb_held_after_100k_spoofed_sources": 177,
+    "tracked_ips_never_evicted": 100000
+  }
+}

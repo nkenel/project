@@ -3,14 +3,24 @@ from netfilterqueue import NetfilterQueue
 import module1_parser as parser
 from module2_detection import DetectionEngine
 import module4
+import re
+from collections import defaultdict, deque
 
 # Initialize detection and enforcement
-detector = DetectionEngine(port_scan_threshold=5, window_seconds=3.0)
-module4.init_firewall()
+WHITELIST = {"127.0.0.1", "192.168.1.1", "10.0.0.1"}
+detector = DetectionEngine(port_scan_threshold=5, window_seconds=3.0, whitelist=WHITELIST)
+
+_last_cleanup = 0
 
 def packet_callback(packet):
+    global _last_cleanup
     raw_bytes = packet.get_payload()
     current_time = time.time()
+
+    # Evict stale tracker entries every 60 seconds
+    if current_time - _last_cleanup > 60:
+        detector._evict_stale(current_time)
+        _last_cleanup = current_time
 
     # --- Module 1: Zero-Copy Parsing ---
     ip_info = parser.parse_ipv4_header(raw_bytes)
@@ -23,7 +33,7 @@ def packet_callback(packet):
     alert_reason = ""
 
     # Protocol 6 = TCP
-    if ip_info["protocol"] == 6:
+    if ip_info["protocol"] == 6 and ip_info["frag_offset"] == 0:
         tcp_info = parser.parse_tcp_header(ip_info["payload"])
         if tcp_info:
             # --- Module 2: Stateful Heuristics ---
@@ -48,12 +58,13 @@ def packet_callback(packet):
     if is_malicious:
         print(f"\n[ALERT] {alert_reason} from {src_ip}")
         print(f"[ACTION] Dropping packet and blacklisting IP {src_ip} via ipset!")
-        module4.blacklist_ip(src_ip, timeout=600)
+        module4.blacklist_ip(src_ip, timeout=600, whitelist=WHITELIST)
         packet.drop()
     else:
         packet.accept()
 
 def run_ids():
+    module4.init_firewall()
     nfqueue = NetfilterQueue()
     # Queue num 1 as specified in Module 1 requirements
     nfqueue.bind(1, packet_callback)

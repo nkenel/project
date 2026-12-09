@@ -1,5 +1,6 @@
 import struct
 import socket
+import re
 import urllib.parse
 
 def parse_ipv4_header(raw_data):
@@ -9,23 +10,31 @@ def parse_ipv4_header(raw_data):
     """
     if len(raw_data) < 20:
         return None
-    
-    # '!BBHHHBBH4s4s' formats 20 bytes into standard IP header fields
+
     ip_header = struct.unpack('!BBHHHBBH4s4s', raw_data[:20])
     version_ihl = ip_header[0]
-    ihl = (version_ihl & 0xF) * 4 # Header length in bytes
+
+    if (version_ihl >> 4) != 4:
+        return None
+
+    ihl = (version_ihl & 0xF) * 4
+    if ihl < 20 or len(raw_data) < ihl:
+        return None
+
+    flags_frag = ip_header[4]
+    frag_offset = flags_frag & 0x1FFF
     protocol = ip_header[6]
     src_ip = socket.inet_ntoa(ip_header[8])
     dst_ip = socket.inet_ntoa(ip_header[9])
 
     return {
         "ihl": ihl,
-        "protocol": protocol, # 6 = TCP, 17 = UDP, 1 = ICMP
+        "protocol": protocol,
         "src_ip": src_ip,
         "dst_ip": dst_ip,
+        "frag_offset": frag_offset,
         "payload": raw_data[ihl:]
     }
-
 def parse_tcp_header(raw_data):
     """
     Parses TCP Header using struct.unpack
@@ -66,16 +75,24 @@ def parse_tcp_header(raw_data):
 
 def normalize_payload(raw_bytes):
     """
-    Decodes raw application layer bytes, handles URL decoding (%20, %27),
-    and converts to canonical lower-case string for signature inspection.
+    Decodes raw application-layer bytes into a canonical string for signature
+    inspection: repeated URL-decoding (defeats %2527 double-encoding), '+' as
+    space, SQL inline comments removed, whitespace collapsed.
     """
     if not raw_bytes:
         return ""
-    
-    # Decode to text ignoring unprintable characters
-    decoded_text = raw_bytes.decode('utf-8', errors='ignore')
-    
-    # URL decode (%27 -> ', %20 -> space)
-    normalized = urllib.parse.unquote(decoded_text)
-    
-    return normalized
+
+    text = raw_bytes.decode('utf-8', errors='ignore')
+
+    # Decode up to 3 times, stop as soon as the text stops changing
+    for _ in range(3):
+        decoded = urllib.parse.unquote_plus(text)
+        if decoded == text:
+            break
+        text = decoded
+
+    # Turn SQL inline comments into a space (UNION/**/SELECT -> UNION SELECT)
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.DOTALL)
+
+    # Collapse any run of whitespace (tabs, newlines from %09/%0a) to one space
+    return re.sub(r"\s+", " ", text)
