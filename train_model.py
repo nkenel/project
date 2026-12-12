@@ -16,9 +16,7 @@ FEATURE_COLS = [
     'flow_bytes_per_sec',
     'flow_pkts_per_sec',
     'flow_iat_mean',
-    'flow_iat_std',
-    'syn_flag_count',
-    'rst_flag_count'
+    'flow_iat_std'
 ]
 
 def train_ids_model(csv_path: str = "dataset.csv"):
@@ -38,9 +36,7 @@ def train_ids_model(csv_path: str = "dataset.csv"):
         'Flow Bytes/s': 'flow_bytes_per_sec',
         'Flow Packets/s': 'flow_pkts_per_sec',
         'Flow IAT Mean': 'flow_iat_mean',
-        'Flow IAT Std': 'flow_iat_std',
-        'SYN Flag Count': 'syn_flag_count',
-        'RST Flag Count': 'rst_flag_count'
+        'Flow IAT Std': 'flow_iat_std'
     }
     df.rename(columns=column_mapping, inplace=True)
 

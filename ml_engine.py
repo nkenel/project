@@ -13,9 +13,7 @@ FEATURE_COLS = [
     'flow_bytes_per_sec',
     'flow_pkts_per_sec',
     'flow_iat_mean',
-    'flow_iat_std',
-    'syn_flag_count',
-    'rst_flag_count'
+    'flow_iat_std'
 ]
 
 class Flow:
@@ -30,9 +28,8 @@ class Flow:
         self.bwd_packets = 0
         self.fwd_lengths = []
         self.bwd_lengths = []
-        self.arrival_times = [start_time]
-        self.syn_count = 0
-        self.rst_count = 0
+        self.arrival_times = []
+        self.fin_count = 0
 
     def add_packet(self, pkt: ParsedPacket, is_forward: bool):
         self.last_seen = pkt.timestamp
@@ -46,11 +43,8 @@ class Flow:
             self.bwd_packets += 1
             self.bwd_lengths.append(payload_len)
 
-        flags = pkt.tcp_flags
-        if flags.get("SYN", False):
-            self.syn_count += 1
-        if flags.get("RST", False):
-            self.rst_count += 1
+        if pkt.tcp_flags.get("FIN", False):
+            self.fin_count += 1
 
     def to_feature_df(self) -> pd.DataFrame:
         # Flow duration in microseconds
@@ -78,9 +72,7 @@ class Flow:
             'flow_bytes_per_sec': total_bytes / (duration / 1e6),
             'flow_pkts_per_sec': total_packets / (duration / 1e6),
             'flow_iat_mean': iat_mean,
-            'flow_iat_std': iat_std,
-            'syn_flag_count': self.syn_count,
-            'rst_flag_count': self.rst_count
+            'flow_iat_std': iat_std
         }
         return pd.DataFrame([row], columns=FEATURE_COLS)
 
@@ -94,7 +86,8 @@ class MLFlowEngine:
 
         self.active_flows = {}
         self.flow_timeout = 5.0
-        self.eval_packet_limit = 20
+        self.eval_packet_limit = 200
+        self._last_sweep = 0.0
 
     def _get_flow_key(self, pkt: ParsedPacket):
         ip_pair = tuple(sorted([pkt.src_ip, pkt.dst_ip]))
@@ -102,17 +95,28 @@ class MLFlowEngine:
         return (ip_pair, port_pair, pkt.protocol)
 
     def process_packet(self, pkt: ParsedPacket):
+        # Score flows that went quiet (e.g. half-open connections)
+        if pkt.timestamp - self._last_sweep >= 1.0:
+            self._last_sweep = pkt.timestamp
+            idle = [k for k, f in self.active_flows.items()
+                    if pkt.timestamp - f.last_seen > self.flow_timeout]
+            for k in idle:
+                self.evaluate_and_flush(k)
+
         key = self._get_flow_key(pkt)
-        is_forward = (pkt.src_ip <= pkt.dst_ip)
 
         if key not in self.active_flows:
+            # A flow starts with the client's SYN, so late ACKs don't open new ones
+            if not (pkt.tcp_flags.get("SYN") and not pkt.tcp_flags.get("ACK")):
+                return
             self.active_flows[key] = Flow(pkt.timestamp, pkt.src_ip, pkt.dst_ip, pkt.dst_port or 0)
 
         flow = self.active_flows[key]
-        flow.add_packet(pkt, is_forward)
+        # "Forward" means sent by whoever opened the connection, as in the dataset
+        flow.add_packet(pkt, pkt.src_ip == flow.src_ip)
 
         total_packets = flow.fwd_packets + flow.bwd_packets
-        is_teardown = pkt.tcp_flags.get("FIN", False) or pkt.tcp_flags.get("RST", False)
+        is_teardown = flow.fin_count >= 2 or pkt.tcp_flags.get("RST", False)
 
         if total_packets >= self.eval_packet_limit or is_teardown:
             self.evaluate_and_flush(key)
@@ -130,6 +134,7 @@ class MLFlowEngine:
         print(f"[*] Flow Evaluated: Prediction={prediction} (Benign: {prob[0]:.2f}, Attack: {prob[1]:.2f})")
 
         if prediction == 1:
+            print(f"[ML-ALERT] attack-like flow {flow.src_ip} -> {flow.dst_ip}:{flow.dst_port}")
             if self.enforcer and hasattr(self.enforcer, "blacklist_ip"):
                 self.enforcer.blacklist_ip(flow.src_ip, timeout=3600)
 

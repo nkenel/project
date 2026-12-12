@@ -35,9 +35,7 @@ def run_test():
         'Flow Bytes/s': 'flow_bytes_per_sec',
         'Flow Packets/s': 'flow_pkts_per_sec',
         'Flow IAT Mean': 'flow_iat_mean',
-        'Flow IAT Std': 'flow_iat_std',
-        'SYN Flag Count': 'syn_flag_count',
-        'RST Flag Count': 'rst_flag_count'
+        'Flow IAT Std': 'flow_iat_std'
     }
 
     # Verify direct static classification
@@ -69,7 +67,7 @@ def run_test():
             src_port=52341,
             dst_port=80,
             protocol="TCP",
-            tcp_flags={"SYN": (i == 0), "ACK": True, "FIN": False, "RST": False},
+            tcp_flags={"SYN": (i == 0), "ACK": i > 0, "FIN": False, "RST": False},
             payload=b"A" * fwd_len
         )
         engine.process_packet(pkt)
